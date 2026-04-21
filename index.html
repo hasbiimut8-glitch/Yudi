@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NOVAL PROJECT - ADVANCED 3D SANDBOX</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1675466862/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+    <style>
+        :root {
+            --accent: #00FFB2;
+            --accent2: #FFAA00;
+            --glass-bg: rgba(8, 14, 20, 0.72);
+            --glass-border: rgba(0, 255, 178, 0.12);
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            overflow: hidden;
+            background: #050a0e;
+            font-family: 'Rajdhani', sans-serif;
+            color: #fff;
+            user-select: none;
+        }
+        #webcam {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            object-fit: cover;
+            transform: scaleX(-1);
+            z-index: 0;
+            opacity: 0.2;
+            filter: saturate(0.4) brightness(0.65);
+            pointer-events: none;
+        }
+        #vignette {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            pointer-events: none;
+            background: radial-gradient(ellipse at center, transparent 35%, rgba(0,0,0,0.75) 100%);
+        }
+        #ui-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 10;
+            pointer-events: none;
+        }
+        #title-bar {
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            text-align: center;
+            padding: 16px 24px 30px;
+            background: linear-gradient(180deg, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.25) 65%, transparent 100%);
+            pointer-events: none;
+        }
+        #title-bar h1 {
+            font-family: 'Orbitron', monospace;
+            font-weight: 900;
+            font-size: clamp(10px, 2.1vw, 22px);
+            letter-spacing: 5px;
+            background: linear-gradient(120deg, var(--accent2) 0%, #FFD700 40%, var(--accent) 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            filter: drop-shadow(0 0 10px rgba(255,170,0,0.2));
+        }
+        #title-bar .subtitle {
+            font-family: 'Rajdhani', sans-serif;
+            font-size: clamp(8px, 0.95vw, 11px);
+            letter-spacing: 6px;
+            color: rgba(255,255,255,0.22);
+            margin-top: 3px;
+            font-weight: 300;
+        }
+        #tool-panel {
+            position: absolute;
+            left: 14px;
+            top: 50%;
+            transform: translateY(-50%);
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+            padding: 12px 9px;
+            background: var(--glass-bg);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid var(--glass-border);
+            border-radius: 16px;
+            pointer-events: all;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.03);
+        }
+        .tool-btn {
+            width: 44px; height: 44px;
+            border: 1px solid rgba(255,255,255,0.05);
+            border-radius: 11px;
+            background: rgba(255,255,255,0.025);
+            color: rgba(255,255,255,0.5);
+            font-size: 16px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+            outline: none;
+        }
+        .tool-btn:hover {
+            background: rgba(0,255,178,0.1);
+            border-color: rgba(0,255,178,0.35);
+            color: var(--accent);
+            transform: scale(1.07);
+            box-shadow: 0 0 14px rgba(0,255,178,0.12);
+        }
+        .tool-btn:active { transform: scale(0.92); }
+        .tool-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .tool-btn.danger:hover {
+            background: rgba(255,50,50,0.1);
+            border-color: rgba(255,60,60,0.45);
+            color: #FF5555;
+            box-shadow: 0 0 14px rgba(255,50,50,0.12);
+        }
+        .tool-divider { height: 1px; background: rgba(255,255,255,0.05); margin: 2px 0; }
+        #hand-status {
+            position: absolute;
+            bottom: 18px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 7px 20px;
+            background: var(--glass-bg);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid var(--glass-border);
+            border-radius: 26px;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 1.5px;
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            box-shadow: 0 4px 18px rgba(0,0,0,0.3);
+        }
+        .status-dot {
+            width: 6px; height: 6px;
+            border-radius: 50%;
+            background: #2a2a2a;
+            transition: all 0.3s;
+        }
+        .status-dot.active {
+            background: var(--accent);
+            box-shadow: 0 0 8px var(--accent), 0 0 2px var(--accent);
+        }
+        #obj-count {
+            position: absolute;
+            bottom: 18px;
+            right: 18px;
+            padding: 5px 14px;
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            border-radius: 16px;
+            font-size: 11px;
+            color: rgba(255,255,255,0.3);
+            letter-spacing: 1px;
+        }
+        #grab-hint {
+            position: absolute;
+            bottom: 64px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 5px 16px;
+            background: rgba(0,255,178,0.06);
+            border: 1px solid rgba(0,255,178,0.18);
+            border-radius: 18px;
+            font-size: 10px;
+            color: rgba(0,255,178,0.6);
+            letter-spacing: 1px;
+            opacity: 0;
+            transition: opacity 0.4s;
+            white-space: nowrap;
+        }
+        #grab-hint.visible { opacity: 1; }
+        #loading-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 200;
+            background: #050a0e;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 24px;
+            transition: opacity 0.7s ease;
+        }
+        #loading-overlay.hidden { opacity: 0; pointer-events: none; }
+        .loader-ring {
+            width: 48px; height: 48px;
+            border: 2px solid rgba(255,255,255,0.05);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 0.7s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        #loading-overlay p {
+            font-size: 12px;
+            color: rgba(255,255,255,0.25);
+            letter-spacing: 3px;
+            font-weight: 300;
+        }
+        .toast-box {
+            position: fixed;
+            top: 76px;
+            right: 18px;
+            z-index: 50;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            pointer-events: none;
+        }
+        .toast-item {
+            padding: 8px 16px;
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            border-radius: 10px;
+            font-size: 12px;
+            color: rgba(255,255,255,0.7);
+            transform: translateX(110%);
+            transition: transform 0.3s cubic-bezier(0.22,1,0.36,1);
+            letter-spacing: 0.5px;
+        }
+        .toast-item.show { transform: translateX(0); }
+        @media (prefers-reduced-motion: reduce) {
+            .loader-ring { animation: none; border-top-color: var(--accent); }
+            .tool-btn { transition: none; }
+        }
+        @media (max-width: 640px) {
+            #tool-panel { left: 6px; padding: 8px 6px; gap: 5px; }
+            .tool-btn { width: 38px; height: 38px; font-size: 14px; }
+        }
+    </style>
+</head>
+<body>
+    <video id="webcam" autoplay playsinline muted></video>
+    <div id="vignette"></div>
+
+    <div id="loading-overlay">
+        <div class="loader-ring"></div>
+        <p>MENGINISIALISASI HAND TRACKING</p>
+    </div>
+
+    <div id="ui-overlay">
+        <header id="title-bar">
+            <h1>NOVAL PROJECT - ADVANCED 3D SANDBOX</h1>
+            <div class="subtitle">HAND TRACKING PHYSICS SANDBOX</div>
+        </header>
+
+        <aside id="tool-panel" role="toolbar" aria-label="Alat sandbox">
+            <button class="tool-btn" id="btn-box" title="Tambah Kotak" aria-label="Tambah Kotak">
+                <i class="fas fa-cube"></i>
+            </button>
+            <button class="tool-btn" id="btn-cylinder" title="Tambah Tabung" aria-label="Tambah Tabung">
+                <i class="fas fa-database"></i>
+            </button>
+            <button class="tool-btn" id="btn-sphere" title="Tambah Bola" aria-label="Tambah Bola">
+                <i class="fas fa-baseball"></i>
+            </button>
+            <button class="tool-btn" id="btn-sphinx" title="Tambah Sphinx" aria-label="Tambah Sphinx">
+                <i class="fas fa-landmark"></i>
+            </button>
+            <div class="tool-divider"></div>
+            <button class="tool-btn danger" id="btn-clear" title="Hapus Semua" aria-label="Hapus Semua">
+                <i class="fas fa-trash-alt"></i>
+            </button>
+        </aside>
+
+        <div id="grab-hint">PINCH JEMPOL-TELUK UNTUK MENGANGKAT OBJEK</div>
+
+        <div id="hand-status">
+            <span class="status-dot" id="dot0"></span>
+            <span class="status-dot" id="dot1"></span>
+            <span id="hand-text">Menunggu tangan...</span>
+        </div>
+        <div id="obj-count">OBJEK: 0</div>
+    </div>
+
+    <div class="toast-box" id="toast-box"></div>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        /* ===========================================
+           KONFIGURASI
+        =========================================== */
+        const PINCH_THRESH = 0.065;
+        const GRAB_RADIUS = 2.5;
+        const MAP_Y = 2.8;
+        const MAX_OBJ = 30;
+        const LERP = 0.3;
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+        /* ===========================================
+           STATE
+        =========================================== */
+        const objs = [];
+        const grabs = { 0: null, 1: null };
+        const smooth = { 0: null, 1: null };
+        let handCount = 0;
+        let firstRes = false;
+
+        /* ===========================================
+           DOM
+        =========================================== */
+        const vidEl = document.getElementById('webcam');
+        const loadEl = document.getElementById('loading-overlay');
+        const toastBox = document.getElementById('toast-box');
+        const hText = document.getElementById('hand-text');
+        const dots = [document.getElementById('dot0'), document.getElementById('dot1')];
+        const oCount = document.getElementById('obj-count');
+        const gHint = document.getElementById('grab-hint');
+
+        /* ===========================================
+           TOAST
+        =========================================== */
+        function toast(m) {
+            const e = document.createElement('div');
+            e.className = 'toast-item';
+            e.textContent = m;
+            toastBox.appendChild(e);
+            requestAnimationFrame(() => e.classList.add('show'));
+            setTimeout(() => { e.classList.remove('show'); setTimeout(() => e.remove(), 350); }, 2000);
+        }
+
+        /* ===========================================
+           THREE.JS - SCENE
+        =========================================== */
+        const scene = new THREE.Scene();
+        const cam = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 0.1, 120);
+        cam.position.set(0, 13, 13);
+        cam.lookAt(0, 0, 0);
+
+        const ren = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        ren.setSize(innerWidth, innerHeight);
+        ren.setPixelRatio(Math.min(devicePixelRatio, 2));
+        ren.shadowMap.enabled = true;
+        ren.shadowMap.type = THREE.PCFSoftShadowMap;
+        ren.setClearColor(0x000000, 0);
+        ren.toneMapping = THREE.ACESFilmicToneMapping;
+        ren.toneMappingExposure = 1.1;
+        document.body.insertBefore(ren.domElement, document.getElementById('vignette'));
+
+        /* ===========================================
+           LIGHTING
+        =========================================== */
+        scene.add(new THREE.AmbientLight(0x303845, 0.65));
+        const sun = new THREE.DirectionalLight(0xffeedd, 1.3);
+        sun.position.set(6, 18, 10);
+        sun.castShadow = true;
+        sun.shadow.mapSize.set(2048, 2048);
+        sun.shadow.camera.near = 1;
+        sun.shadow.camera.far = 50;
+        sun.shadow.camera.left = -16;
+        sun.shadow.camera.right = 16;
+        sun.shadow.camera.top = 16;
+        sun.shadow.camera.bottom = -16;
+        sun.shadow.bias = -0.0008;
+        scene.add(sun);
+
+        const pL1 = new THREE.PointLight(0x00ffb2, 0.3, 25);
+        pL1.position.set(-6, 4, 6);
+        scene.add(pL1);
+        const pL2 = new THREE.PointLight(0xffaa00, 0.2, 25);
+        pL2.position.set(6, 4, -6);
+        scene.add(pL2);
+
+        /* ===========================================
+           LANTAI & GRID
+        =========================================== */
+        const grid = new THREE.GridHelper(24, 24, 0x00ffb2, 0x0d2820);
+        grid.material.opacity = 0.3;
+        grid.material.transparent = true;
+        scene.add(grid);
+
+        const flMesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(24, 24),
+            new THREE.MeshStandardMaterial({ color: 0x080e14, roughness: 0.95, metalness: 0.05, transparent: true, opacity: 0.7 })
+        );
+        flMesh.rotation.x = -Math.PI / 2;
+        flMesh.position.y = -0.005;
+        flMesh.receiveShadow = true;
+        scene.add(flMesh);
+
+        /* ===========================================
+           PARTIKEL AMBIEN
+        =========================================== */
+        const pN = reducedMotion ? 0 : 100;
+        const pGeo = new THREE.BufferGeometry();
+        const pP = new Float32Array(pN * 3);
+        const pV = new Float32Array(pN);
+        for (let i = 0; i < pN; i++) {
+            pP[i * 3] = (Math.random() - 0.5) * 22;
+            pP[i * 3 + 1] = Math.random() * 12;
+            pP[i * 3 + 2] = (Math.random() - 0.5) * 22;
+            pV[i] = 0.002 + Math.random() * 0.007;
+        }
+        pGeo.setAttribute('position', new THREE.BufferAttribute(pP, 3));
+        const pts = new THREE.Points(pGeo, new THREE.PointsMaterial({
+            color: 0x00ffb2, size: 0.04, transparent: true, opacity: 0.25, sizeAttenuation: true
+        }));
+        scene.add(pts);
+
+        /* ===========================================
+           CANNON.JS - DUNIA FISIKA
+        =========================================== */
+        const w = new CANNON.World();
+        w.gravity.set(0, -12, 0);
+        w.solver.iterations = 12;
+        w.solver.tolerance = 0.001;
+        w.broadphase = new CANNON.NaiveBroadphase();
+
+        const mG = new CANNON.Material('ground');
+        const mO = new CANNON.Material('object');
+        w.addContactMaterial(new CANNON.ContactMaterial(mG, mO, { friction: 0.6, restitution: 0.2 }));
+        w.addContactMaterial(new CANNON.ContactMaterial(mO, mO, { friction: 0.35, restitution: 0.25 }));
+
+        const gBody = new CANNON.Body({ mass: 0, material: mG });
+        gBody.addShape(new CANNON.Plane());
+        gBody.quaternion.setFromAxisAngle(new CANNON.Vec3(1, 0, 0), -Math.PI / 2);
+        w.addBody(gBody);
+
+        /* ===========================================
+           PALET WARNA
+        =========================================== */
+        const pal = [0xff6040, 0x00dda8, 0xffaa00, 0xff4488, 0x40bbff, 0xbb66ff, 0x55ee66, 0xff8833, 0xee5577, 0x33ccdd, 0xddcc33, 0x8866ee];
+        let cI = 0;
+        function pC() { return pal[cI++ % pal.length]; }
+
+        /* ===========================================
+           KOORDINAT MAPPING
+        =========================================== */
+        const _n = new THREE.Vector3();
+        const _f = new THREE.Vector3();
+        const _d = new THREE.Vector3();
+
+        function lm2w(lx, ly, ty) {
+            const nx = (0.5 - lx) * 2;
+            const ny = -(ly * 2 - 1);
+            _n.set(nx, ny, 0).unproject(cam);
+            _f.set(nx, ny, 1).unproject(cam);
+            _d.subVectors(_f, _n).normalize();
+            if (Math.abs(_d.y) < 0.001) return null;
+            const t = (ty - _n.y) / _d.y;
+            if (t < 0) return null;
+            const p = _n.clone().add(_d.clone().multiplyScalar(t));
+            p.x = THREE.MathUtils.clamp(p.x, -10, 10);
+            p.z = THREE.MathUtils.clamp(p.z, -8, 8);
+            return p;
+        }
+
+        function lerpV(tgt, cur, f) {
+            if (!cur) return tgt.clone();
+            return cur.clone().lerp(tgt, f);
+        }
+
+        /* ===========================================
+           MANAJEMEN OBJEK
+        =========================================== */
+        function addObj(mesh, body, type) {
+            if (objs.length >= MAX_OBJ) {
+                toast('Batas objek tercapai');
+                remObj(objs[0]);
+            }
+            scene.add(mesh);
+            w.addBody(body);
+            objs.push({ mesh, body, type });
+            oCount.textContent = 'OBJEK: ' + objs.length;
+        }
+
+        function remObj(o) {
+            for (const k in grabs) if (grabs[k] === o) relGrab(k);
+            scene.remove(o.mesh);
+            w.removeBody(o.body);
+            const dispose = c => {
+                if (c.geometry) c.geometry.dispose();
+                if (c.material) {
+                    const mats = Array.isArray(c.material) ? c.material : [c.material];
+                    mats.forEach(m => m.dispose());
+                }
+            };
+            if (o.mesh.traverse) o.mesh.traverse(dispose);
+            else dispose(o.mesh);
+            const i = objs.indexOf(o);
+            if (i !== -1) objs.splice(i, 1);
+            oCount.textContent = 'OBJEK: ' + objs.length;
+        }
+
+        function clearAll() {
+            while (objs.length) remObj(objs[0]);
+            grabs[0] = grabs[1] = null;
+            toast('Semua objek dihapus');
+        }
+
+        function spawnP() {
+            return new THREE.Vector3((Math.random() - 0.5) * 5, 6 + Math.random() * 3, (Math.random() - 0.5) * 5);
+        }
+
+        /* ===========================================
+           BUAT KOTAK
+        =========================================== */
+        function mkBox() {
+            const s = 0.55 + Math.random() * 0.4;
+            const h = s / 2;
+            const c = pC();
+            const m = new THREE.Mesh(
+                new THREE.BoxGeometry(s, s, s),
+                new THREE.MeshStandardMaterial({ color: c, roughness: 0.35, metalness: 0.3 })
+            );
+            m.castShadow = true; m.receiveShadow = true;
+            const sp = spawnP();
+            const b = new CANNON.Body({ mass: s * s * s * 2.5, material: mO, linearDamping: 0.2, angularDamping: 0.3 });
+            b.addShape(new CANNON.Box(new CANNON.Vec3(h, h, h)));
+            b.position.set(sp.x, sp.y, sp.z);
+            addObj(m, b, 'box');
+            toast('Kotak ditambahkan');
+        }
+
+        /* ===========================================
+           BUAT TABUNG
+        =========================================== */
+        function mkCyl() {
+            const r = Math.max(0.04, 0.2 + Math.random() * 0.2);
+            const h = 0.55 + Math.random() * 0.6;
+            const c = pC();
+            const m = new THREE.Mesh(
+                new THREE.CylinderGeometry(r, r, h, 20),
+                new THREE.MeshStandardMaterial({ color: c, roughness: 0.3, metalness: 0.4 })
+            );
+            m.castShadow = true; m.receiveShadow = true;
+            const sp = spawnP();
+            const b = new CANNON.Body({ mass: Math.PI * r * r * h * 2.5, material: mO, linearDamping: 0.2, angularDamping: 0.3 });
+            b.addShape(new CANNON.Cylinder(r, r, h, 10));
+            b.position.set(sp.x, sp.y, sp.z);
+            addObj(m, b, 'cylinder');
+            toast('Tabung ditambahkan');
+        }
+
+        /* ===========================================
+           BUAT BOLA
+        =========================================== */
+        function mkSph() {
+            const r = Math.max(0.04, 0.25 + Math.random() * 0.25);
+            const c = pC();
+            const m = new THREE.Mesh(
+                new THREE.SphereGeometry(r, 26, 26),
+                new THREE.MeshStandardMaterial({ color: c, roughness: 0.15, metalness: 0.5 })
+            );
+            m.castShadow = true; m.receiveShadow = true;
+            const sp = spawnP();
+            const b = new CANNON.Body({ mass: (4 / 3) * Math.PI * r * r * r * 2.5, material: mO, linearDamping: 0.2, angularDamping: 0.3 });
+            b.addShape(new CANNON.Sphere(r));
+            b.position.set(sp.x, sp.y, sp.z);
+            addObj(m, b, 'sphere');
+            toast('Bola ditambahkan');
+        }
+
+        /* ===========================================
+           BUAT SPHINX (PROSEDURAL)
+        =========================================== */
+        function mkSphinx() {
+            const g = new THREE.Group();
+            const mc = (c, rg, mt) => new THREE.MeshStandardMaterial({ color: c, roughness: rg || 0.7, metalness: mt || 0.08 });
+            const SA = 0xD4A574, DA = 0xB89060, LA = 0xE8CCA0;
+
+            function b(geo, mat, x, y, z, rx, ry, rz) {
+                const m = new THREE.Mesh(geo, mat);
+                m.position.set(x, y, z);
+                if (rx) m.rotation.x = rx;
+                if (ry) m.rotation.y = ry;
+                if (rz) m.rotation.z = rz;
+                m.castShadow = true; m.receiveShadow = true;
+                g.add(m);
+            }
+
+            // Platform dasar
+            b(new THREE.BoxGeometry(3.6, 0.18, 1.5), mc(DA, 0.85), 0, 0.09, 0);
+            // Badan singa
+            b(new THREE.BoxGeometry(2.5, 0.85, 1.1), mc(SA), -0.1, 0.605, 0);
+            // Dada
+            b(new THREE.BoxGeometry(0.7, 0.5, 1.0), mc(SA), 0.95, 1.08, 0);
+            // Leher
+            b(new THREE.BoxGeometry(0.38, 0.32, 0.58), mc(SA), 1.2, 1.49, 0);
+            // Kepala
+            const hd = new THREE.Mesh(new THREE.SphereGeometry(0.3, 18, 18), mc(LA, 0.5));
+            hd.position.set(1.3, 1.85, 0);
+            hd.scale.set(1, 1.12, 0.88);
+            hd.castShadow = true; hd.receiveShadow = true;
+            g.add(hd);
+            // Nemes belakang
+            b(new THREE.BoxGeometry(0.55, 0.58, 0.72), mc(LA, 0.45, 0.1), 1.15, 1.9, 0);
+            // Nemes samping kiri
+            b(new THREE.BoxGeometry(0.48, 0.52, 0.12), mc(LA, 0.45, 0.08), 1.05, 1.55, -0.44, 0.15);
+            // Nemes samping kanan
+            b(new THREE.BoxGeometry(0.48, 0.52, 0.12), mc(LA, 0.45, 0.08), 1.05, 1.55, 0.44, -0.15);
+            // Hidung
+            b(new THREE.BoxGeometry(0.28, 0.07, 0.09), mc(DA, 0.9), 1.6, 1.78, 0);
+            // Telinga kiri
+            b(new THREE.BoxGeometry(0.08, 0.15, 0.1), mc(DA), 1.18, 2.15, -0.2);
+            // Telinga kanan
+            b(new THREE.BoxGeometry(0.08, 0.15, 0.1), mc(DA), 1.18, 2.15, 0.2);
+            // Cakar depan kiri
+            b(new THREE.BoxGeometry(0.95, 0.22, 0.2), mc(SA), 1.15, 0.11, -0.44);
+            // Cakar depan kanan
+            b(new THREE.BoxGeometry(0.95, 0.22, 0.2), mc(SA), 1.15, 0.11, 0.44);
+            // Pinggul belakang kiri
+            b(new THREE.BoxGeometry(0.52, 0.52, 0.24), mc(SA), -1.25, 0.46, -0.38);
+            // Pinggul belakang kanan
+            b(new THREE.BoxGeometry(0.52, 0.52, 0.24), mc(SA), -1.25, 0.46, 0.38);
+            // Ekor
+            b(new THREE.CylinderGeometry(0.035, 0.025, 0.75, 8), mc(DA, 0.8), -1.55, 0.92, 0, 0, 0, 0.55);
+
+            const sp = spawnP();
+            const bd = new CANNON.Body({ mass: 10, material: mO, linearDamping: 0.35, angularDamping: 0.55 });
+            bd.addShape(new CANNON.Box(new CANNON.Vec3(1.8, 1.0, 0.75)), new CANNON.Vec3(0, 1.0, 0));
+            bd.position.set(sp.x, sp.y, sp.z);
+            addObj(g, bd, 'sphinx');
+            toast('Sphinx ditambahkan');
+        }
+
+        /* ===========================================
+           VISUALISASI SKELETON TANGAN
+        =========================================== */
+        const CONNS = [
+            [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],
+            [5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],
+            [13,17],[17,18],[18,19],[19,20],[0,17]
+        ];
+        const HCOL = [0x00ffb2, 0xff8800];
+
+        function mkHandViz(col) {
+            const grp = new THREE.Group();
+            const jts = [];
+            for (let i = 0; i < 21; i++) {
+                const r = (i === 4 || i === 8) ? 0.05 : 0.028;
+                const sp = new THREE.Mesh(
+                    new THREE.SphereGeometry(Math.max(0.005, r), 8, 8),
+                    new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.8 })
+                );
+                sp.visible = false;
+                grp.add(sp);
+                jts.push(sp);
+            }
+            const lp = new Float32Array(CONNS.length * 6);
+            const lg = new THREE.BufferGeometry();
+            lg.setAttribute('position', new THREE.BufferAttribute(lp, 3));
+            const ln = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.4 }));
+            ln.visible = false;
+            grp.add(ln);
+            // Cincin indikator pinch
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(0.06, 0.1, 20),
+                new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, side: THREE.DoubleSide })
+            );
+            grp.add(ring);
+            scene.add(grp);
+            return { grp, jts, ln, lp, ring };
+        }
+
+        const hViz = [mkHandViz(HCOL[0]), mkHandViz(HCOL[1])];
+
+        function updHand(v, lm, pinch) {
+            if (!lm) {
+                v.jts.forEach(j => j.visible = false);
+                v.ln.visible = false;
+                v.ring.material.opacity = 0;
+                return;
+            }
+            for (let i = 0; i < 21; i++) {
+                const wp = lm2w(lm[i].x, lm[i].y, MAP_Y);
+                if (wp) { v.jts[i].position.copy(wp); v.jts[i].visible = true; }
+                else { v.jts[i].visible = false; }
+            }
+            let idx = 0;
+            for (const [a, bb] of CONNS) {
+                if (v.jts[a].visible && v.jts[bb].visible) {
+                    const pa = v.jts[a].position, pb = v.jts[bb].position;
+                    v.lp[idx * 6] = pa.x; v.lp[idx * 6 + 1] = pa.y; v.lp[idx * 6 + 2] = pa.z;
+                    v.lp[idx * 6 + 3] = pb.x; v.lp[idx * 6 + 4] = pb.y; v.lp[idx * 6 + 5] = pb.z;
+                }
+                idx++;
+            }
+            v.ln.geometry.attributes.position.needsUpdate = true;
+            v.ln.visible = true;
+            if (v.jts[4].visible && v.jts[8].visible) {
+                const mid = new THREE.Vector3().addVectors(v.jts[4].position, v.jts[8].position).multiplyScalar(0.5);
+                v.ring.position.copy(mid);
+                v.ring.lookAt(cam.position);
+                v.ring.material.opacity = pinch ? 0.9 : 0;
+                v.ring.scale.setScalar(pinch ? 2.0 : 1);
+            }
+        }
+
+        /* ===========================================
+           PINCH & GRAB
+        =========================================== */
+        function pDist(lm) {
+            if (!lm) return Infinity;
+            const t = lm[4], ix = lm[8];
+            const dx = t.x - ix.x, dy = t.y - ix.y, dz = (t.z || 0) - (ix.z || 0);
+            return Math.sqrt(dx * dx + dy * dy + dz * dz);
+        }
+
+        function pWorld(lm) {
+            return lm2w((lm[4].x + lm[8].x) / 2, (lm[4].y + lm[8].y) / 2, MAP_Y);
+        }
+
+        function nearest(wp) {
+            let best = null, bD = GRAB_RADIUS;
+            const sv = new CANNON.Vec3(wp.x, wp.y, wp.z);
+            for (const o of objs) {
+                let taken = false;
+                for (const k in grabs) if (grabs[k] === o) { taken = true; break; }
+                if (taken) continue;
+                const d = o.body.position.distanceTo(sv);
+                if (d < bD) { bD = d; best = o; }
+            }
+            return best;
+        }
+
+        function setEm(o, on) {
+            const v = on ? 0x333333 : 0x000000;
+            if (o.mesh.traverse) o.mesh.traverse(c => { if (c.isMesh && c.material.emissive) c.material.emissive.setHex(v); });
+            else if (o.mesh.material && o.mesh.material.emissive) o.mesh.material.emissive.setHex(v);
+        }
+
+        function relGrab(hi) {
+            const o = grabs[hi];
+            if (!o) return;
+            o.body.type = CANNON.Body.DYNAMIC;
+            o.body.velocity.set(0, -0.5, 0);
+            o.body.angularVelocity.set(0, 0, 0);
+            o.body.wakeUp();
+            setEm(o, false);
+            grabs[hi] = null;
+        }
+
+        /* ===========================================
+           MEDIAPIPE HANDS
+        =========================================== */
+        const mpH = new window.Hands({
+            locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`
+        });
+        mpH.setOptions({
+            maxNumHands: 2,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.7,
+            minTrackingConfidence: 0.5
+        });
+
+        mpH.onResults(res => {
+            if (!firstRes) {
+                firstRes = true;
+                setTimeout(() => loadEl.classList.add('hidden'), 400);
+            }
+
+            handCount = res.multiHandLandmarks ? res.multiHandLandmarks.length : 0;
+            dots[0].classList.toggle('active', handCount >= 1);
+            dots[1].classList.toggle('active', handCount >= 2);
+            hText.textContent = handCount === 0 ? 'Menunggu tangan...' : handCount === 1 ? '1 tangan terdeteksi' : '2 tangan terdeteksi';
+
+            const anyG = grabs[0] || grabs[1];
+            gHint.classList.toggle('visible', handCount > 0 && !anyG);
+
+            for (let i = 0; i < 2; i++) {
+                const lm = res.multiHandLandmarks ? res.multiHandLandmarks[i] : null;
+                if (!lm) {
+                    if (grabs[i]) relGrab(i);
+                    smooth[i] = null;
+                    updHand(hViz[i], null, false);
+                    continue;
+                }
+
+                const pd = pDist(lm);
+                const isP = pd < PINCH_THRESH;
+                const pp = pWorld(lm);
+
+                if (pp) smooth[i] = lerpV(pp, smooth[i], LERP);
+                updHand(hViz[i], lm, isP);
+
+                if (isP && !grabs[i] && smooth[i]) {
+                    const obj = nearest(smooth[i]);
+                    if (obj) {
+                        grabs[i] = obj;
+                        obj.body.type = CANNON.Body.KINEMATIC;
+                        obj.body.velocity.set(0, 0, 0);
+                        obj.body.angularVelocity.set(0, 0, 0);
+                        setEm(obj, true);
+                    }
+                } else if (!isP && grabs[i]) {
+                    relGrab(i);
+                }
+            }
+        });
+
+        /* ===========================================
+           INISIALISASI WEBCAM
+        =========================================== */
+        async function initCam() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }
+                });
+                vidEl.srcObject = stream;
+                await vidEl.play();
+                const mpCam = new window.Camera(vidEl, {
+                    onFrame: async () => { await mpH.send({ image: vidEl }); },
+                    width: 1280,
+                    height: 720
+                });
+                mpCam.start();
+            } catch (e) {
+                console.error('Gagal mengakses webcam:', e);
+                loadEl.innerHTML = '<p style="color:#ff5555;letter-spacing:2px;">WEBCAM TIDAK TERDETEKSI</p><p style="color:rgba(255,255,255,0.2);font-size:11px;margin-top:8px;">Pastikan izin kamera diaktifkan</p>';
+            }
+        }
+        initCam();
+
+        /* ===========================================
+           EVENT LISTENERS TOMBOL
+        =========================================== */
+        document.getElementById('btn-box').addEventListener('click', mkBox);
+        document.getElementById('btn-cylinder').addEventListener('click', mkCyl);
+        document.getElementById('btn-sphere').addEventListener('click', mkSph);
+        document.getElementById('btn-sphinx').addEventListener('click', mkSphinx);
+        document.getElementById('btn-clear').addEventListener('click', clearAll);
+
+        /* ===========================================
+           RESIZE
+        =========================================== */
+        window.addEventListener('resize', () => {
+            cam.aspect = innerWidth / innerHeight;
+            cam.updateProjectionMatrix();
+            ren.setSize(innerWidth, innerHeight);
+        });
+
+        /* ===========================================
+           LOOP ANIMASI UTAMA
+        =========================================== */
+        const clock = new THREE.Clock();
+        let physAcc = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            const t = clock.elapsedTime;
+
+            // Fisika dengan fixed timestep
+            physAcc += dt;
+            while (physAcc >= 1 / 60) {
+                w.step(1 / 60);
+                physAcc -= 1 / 60;
+            }
+
+            // Update posisi objek dari fisika ke visual
+            for (const o of objs) {
+                const isGrabbed = grabs[0] === o || grabs[1] === o;
+                if (!isGrabbed) {
+                    o.mesh.position.set(o.body.position.x, o.body.position.y, o.body.position.z);
+                    o.mesh.quaternion.set(o.body.quaternion.x, o.body.quaternion.y, o.body.quaternion.z, o.body.quaternion.w);
+                }
+            }
+
+            // Update objek yang di-grab (ikuti tangan)
+            for (const hi of [0, 1]) {
+                const o = grabs[hi];
+                const sp = smooth[hi];
+                if (o && sp) {
+                    o.body.position.set(sp.x, sp.y, sp.z);
+                    o.mesh.position.set(sp.x, sp.y, sp.z);
+                    // Rotasi halus saat diangkat
+                    o.mesh.rotation.y += dt * 0.5;
+                }
+            }
+
+            // Animasi partikel
+            if (pN > 0) {
+                const posArr = pts.geometry.attributes.position.array;
+                for (let i = 0; i < pN; i++) {
+                    posArr[i * 3 + 1] += pV[i];
+                    if (posArr[i * 3 + 1] > 12) {
+                        posArr[i * 3 + 1] = 0;
+                        posArr[i * 3] = (Math.random() - 0.5) * 22;
+                        posArr[i * 3 + 2] = (Math.random() - 0.5) * 22;
+                    }
+                }
+                pts.geometry.attributes.position.needsUpdate = true;
+                pts.rotation.y = t * 0.015;
+            }
+
+            // Animasi grid halus
+            grid.material.opacity = 0.25 + Math.sin(t * 0.8) * 0.05;
+
+            // Animasi cahaya
+            pL1.intensity = 0.25 + Math.sin(t * 1.2) * 0.08;
+            pL2.intensity = 0.18 + Math.sin(t * 0.9 + 1) * 0.06;
+
+            ren.render(scene, cam);
+        }
+
+        animate();
+    </script>
+</body>
+</html>
